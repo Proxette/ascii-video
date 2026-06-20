@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ASCII Video — конвертер видео в символы</title>
+<style>
+  :root{
+    --bg:#0d0f14; --panel:#161a22; --panel2:#1e2430; --line:#2a3140;
+    --txt:#e6e9ef; --muted:#8b93a5; --accent:#5b9cff; --accent2:#3ad29f;
+    --danger:#ff5b6e;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:var(--bg); color:var(--txt);
+    font-family:'Segoe UI',system-ui,Arial,sans-serif; font-size:14px;
+    display:flex; flex-direction:column; height:100vh; overflow:hidden;
+  }
+  header{
+    padding:10px 16px; border-bottom:1px solid var(--line);
+    display:flex; align-items:center; gap:14px; flex:0 0 auto; background:var(--panel);
+  }
+  header h1{font-size:16px; margin:0; font-weight:600; letter-spacing:.3px}
+  header h1 span{color:var(--accent)}
+  .hint{color:var(--muted); font-size:12px}
+  main{display:flex; flex:1 1 auto; min-height:0}
+
+  /* ---- Панель настроек ---- */
+  .panel{
+    width:340px; flex:0 0 340px; background:var(--panel); border-right:1px solid var(--line);
+    overflow-y:auto; padding:14px;
+  }
+  .panel::-webkit-scrollbar{width:10px}
+  .panel::-webkit-scrollbar-thumb{background:#2a3140; border-radius:6px}
+  .group{margin-bottom:18px}
+  .group h3{
+    font-size:11px; text-transform:uppercase; letter-spacing:1px; color:var(--muted);
+    margin:0 0 10px; border-bottom:1px solid var(--line); padding-bottom:6px;
+  }
+  .row{margin-bottom:11px}
+  .row label{display:flex; justify-content:space-between; font-size:12px; margin-bottom:5px; color:#c4cad6}
+  .row label b{color:var(--accent2); font-weight:600; font-variant-numeric:tabular-nums}
+  input[type=range]{width:100%; accent-color:var(--accent); height:18px}
+  input[type=text],select,input[type=number]{
+    width:100%; background:var(--panel2); color:var(--txt); border:1px solid var(--line);
+    border-radius:7px; padding:7px 9px; font-size:13px; font-family:inherit;
+  }
+  input[type=color]{width:100%; height:32px; background:var(--panel2); border:1px solid var(--line); border-radius:7px; cursor:pointer}
+  .two{display:flex; gap:8px}
+  .two>div{flex:1}
+  .check{display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; color:#c4cad6}
+  .check input{width:16px; height:16px; accent-color:var(--accent)}
+
+  /* ---- Рабочая область ---- */
+  .stage{flex:1 1 auto; display:flex; flex-direction:column; min-width:0; background:#000}
+  .canvas-wrap{
+    flex:1 1 auto; display:flex; align-items:center; justify-content:center; overflow:hidden;
+    position:relative; min-height:0; padding:10px;
+    background:
+      linear-gradient(45deg,#0a0a0a 25%,transparent 25%) 0 0/24px 24px,
+      linear-gradient(-45deg,#0a0a0a 25%,transparent 25%) 0 0/24px 24px,
+      #050505;
+  }
+  #view{max-width:100%; max-height:100%; image-rendering:auto; box-shadow:0 0 40px rgba(0,0,0,.6)}
+  #drop{
+    position:absolute; inset:14px; border:2px dashed #3a4150; border-radius:14px;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px;
+    color:var(--muted); text-align:center; pointer-events:none; transition:.15s;
+  }
+  #drop.hide{opacity:0; visibility:hidden}
+  #drop.over{border-color:var(--accent); color:var(--accent); background:rgba(91,156,255,.06)}
+  #drop b{font-size:18px; color:var(--txt)}
+
+  .transport{
+    flex:0 0 auto; border-top:1px solid var(--line); background:var(--panel);
+    padding:10px 14px; display:flex; align-items:center; gap:12px;
+  }
+  .seek{flex:1 1 auto; display:flex; align-items:center; gap:10px}
+  .seek input[type=range]{flex:1}
+  .time{font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap}
+  button{
+    background:var(--panel2); color:var(--txt); border:1px solid var(--line); border-radius:8px;
+    padding:8px 14px; font-size:13px; cursor:pointer; font-family:inherit; transition:.12s; white-space:nowrap;
+  }
+  button:hover:not(:disabled){border-color:var(--accent); color:#fff}
+  button:disabled{opacity:.4; cursor:not-allowed}
+  button.primary{background:var(--accent); border-color:var(--accent); color:#06122b; font-weight:600}
+  button.primary:hover:not(:disabled){filter:brightness(1.1); color:#06122b}
+  button.danger{background:var(--danger); border-color:var(--danger); color:#2a0006; font-weight:600}
+  .icon{font-size:16px; line-height:1}
+
+  /* ---- Экспорт ---- */
+  .export-box{margin-top:6px}
+  .export-box .status{font-size:12px; color:var(--muted); margin-top:8px; min-height:16px}
+  .bar{height:8px; background:var(--panel2); border-radius:5px; overflow:hidden; margin-top:8px; display:none}
+  .bar.show{display:block}
+  .bar i{display:block; height:100%; width:0; background:linear-gradient(90deg,var(--accent),var(--accent2)); transition:width .1s}
+  .badge{display:inline-block; font-size:11px; padding:2px 7px; border-radius:5px; background:var(--panel2); border:1px solid var(--line); color:var(--muted); margin-left:6px}
+  a.dl{color:var(--accent2); font-size:12px; display:none; margin-top:8px}
+  a.dl.show{display:inline-block}
+  .small{font-size:11px; color:var(--muted); line-height:1.5}
+</style>
+</head>
+<body>
+<header>
+  <h1>ASCII<span>·</span>Video</h1>
+  <span class="hint">Загрузи видео → настрой символы → отрендери в файл. Формат подстраивается автоматически.</span>
+</header>
+
+<main>
+  <!-- ============ ПАНЕЛЬ НАСТРОЕК ============ -->
+  <aside class="panel" id="panel">
+
+    <div class="group">
+      <h3>Видео</h3>
+      <div class="row">
+        <button id="pick" style="width:100%">📁 Выбрать видео…</button>
+        <input type="file" id="file" accept="video/*" hidden>
+      </div>
+      <div class="small" id="vinfo">Файл не выбран</div>
+    </div>
+
+    <div class="group">
+      <h3>Детализация</h3>
+      <div class="row">
+        <label>Ширина в символах (колонки) <b id="colsV">160</b></label>
+        <input type="range" id="cols" min="20" max="400" step="2" value="160">
+      </div>
+      <div class="row">
+        <label>Размер шрифта, px <b id="fsV">12</b></label>
+        <input type="range" id="fontSize" min="4" max="40" step="1" value="12">
+      </div>
+      <div class="row">
+        <label>Межстрочный интервал <b id="lhV">1.00</b></label>
+        <input type="range" id="lineH" min="0.7" max="1.6" step="0.02" value="1.0">
+      </div>
+    </div>
+
+    <div class="group">
+      <h3>Символы</h3>
+      <div class="row">
+        <label>Набор</label>
+        <select id="preset">
+          <option value=" .:-=+*#%@">Стандарт ( .:-=+*#%@ )</option>
+          <option value=" .'`^&quot;,:;Il!i&gt;&lt;~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&amp;8%B@$">Подробный (70 уровней)</option>
+          <option value=" ░▒▓█">Блоки ( ░▒▓█ )</option>
+          <option value=" .oO@">Минимал ( .oO@ )</option>
+          <option value=" 01">Бинарный ( 0 1 )</option>
+          <option value="__custom__">Свой набор…</option>
+        </select>
+      </div>
+      <div class="row" id="customRow" style="display:none">
+        <label>Свои символы (от тёмного к светлому)</label>
+        <input type="text" id="customChars" value=" .:-=+*#%@">
+      </div>
+      <label class="check"><input type="checkbox" id="invert"> Инвертировать яркость</label>
+    </div>
+
+    <div class="group">
+      <h3>Тон и порог</h3>
+      <div class="row">
+        <label>Порог (трешхолд) <b id="thV">0</b></label>
+        <input type="range" id="threshold" min="0" max="255" step="1" value="0">
+      </div>
+      <div class="row">
+        <label>Яркость <b id="brV">0</b></label>
+        <input type="range" id="brightness" min="-100" max="100" step="1" value="0">
+      </div>
+      <div class="row">
+        <label>Контраст <b id="ctV">1.00</b></label>
+        <input type="range" id="contrast" min="0" max="3" step="0.02" value="1">
+      </div>
+      <div class="row">
+        <label>Гамма <b id="gmV">1.00</b></label>
+        <input type="range" id="gamma" min="0.2" max="3" step="0.02" value="1">
+      </div>
+    </div>
+
+    <div class="group">
+      <h3>Цвет</h3>
+      <label class="check" style="margin-bottom:10px"><input type="checkbox" id="useColor"> Сохранять цвета из видео</label>
+      <div class="two">
+        <div class="row">
+          <label>Цвет символов</label>
+          <input type="color" id="charColor" value="#4be36b">
+        </div>
+        <div class="row">
+          <label>Фон</label>
+          <input type="color" id="bgColor" value="#000000">
+        </div>
+      </div>
+      <div class="row">
+        <label>Прозрачность символов <b id="opV">100%</b></label>
+        <input type="range" id="charOpacity" min="0" max="100" step="1" value="100">
+      </div>
+      <div class="row">
+        <label>Непрозрачность фона <b id="bgOpV">100%</b></label>
+        <input type="range" id="bgOpacity" min="0" max="100" step="1" value="100">
+      </div>
+      <div class="small">Фон 0% → прозрачный (только в .webm).</div>
+    </div>
+
+    <div class="group">
+      <h3>Экспорт в видео</h3>
+      <div class="two">
+        <div class="row">
+          <label>FPS</label>
+          <select id="fps">
+            <option value="24">24</option>
+            <option value="25">25</option>
+            <option value="30" selected>30</option>
+            <option value="50">50</option>
+            <option value="60">60</option>
+          </select>
+        </div>
+        <div class="row">
+          <label>Качество (Мбит/с)</label>
+          <select id="bitrate">
+            <option value="4000000">4</option>
+            <option value="8000000">8</option>
+            <option value="16000000" selected>16</option>
+            <option value="32000000">32</option>
+            <option value="60000000">60</option>
+          </select>
+        </div>
+      </div>
+      <label class="check" style="margin-bottom:6px"><input type="checkbox" id="keepAudio" checked> Сохранить звук оригинала</label>
+      <div class="export-box">
+        <button class="primary" id="render" style="width:100%" disabled>● Отрендерить в файл</button>
+        <button class="danger" id="stopRender" style="width:100%; display:none; margin-top:8px">■ Остановить</button>
+        <div class="bar" id="bar"><i></i></div>
+        <div class="status" id="status"></div>
+        <a class="dl" id="dl" download>↓ Скачать результат</a>
+        <div class="small" style="margin-top:8px">Рендер идёт в реальном времени (как длится видео). Формат выбирается автоматически: <span id="fmtInfo">—</span></div>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- ============ СЦЕНА ============ -->
+  <section class="stage">
+    <div class="canvas-wrap" id="wrap">
+      <canvas id="view" width="640" height="360"></canvas>
+      <div id="drop">
+        <b>Перетащи сюда видео</b>
+        <span>или нажми «Выбрать видео…» слева</span>
+        <span class="small">mp4, webm, mov и др. · всё обрабатывается локально в браузере</span>
+      </div>
+    </div>
+    <div class="transport">
+      <button id="play" disabled><span class="icon">▶</span></button>
+      <div class="seek">
+        <input type="range" id="seek" min="0" max="1000" step="1" value="0" disabled>
+        <span class="time" id="time">0:00 / 0:00</span>
+      </div>
+      <label class="check"><input type="checkbox" id="loop" checked> Повтор</label>
+    </div>
+  </section>
+</main>
+
+<!-- скрытые элементы для обработки -->
+<video id="src" crossorigin="anonymous" playsinline style="display:none"></video>
+<canvas id="sample" style="display:none"></canvas>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+
+const video   = $('src');
+const view    = $('view');
+const ctx     = view.getContext('2d');
+const sample  = $('sample');
+const sctx    = sample.getContext('2d', { willReadFrequently:true });
+const FONT    = "'Consolas','Courier New','Liberation Mono',monospace";
+
+let loaded = false;        // загружено ли видео
+let exporting = false;     // идёт ли рендер
+let recorder = null, chunks = [], exportTimer = null;
+let cellW = 8, cellH = 12; // метрики ячейки символа
+
+/* ---------- Чтение настроек ---------- */
+const S = {};
+function readSettings(){
+  S.cols       = +$('cols').value;
+  S.fontSize   = +$('fontSize').value;
+  S.lineH      = +$('lineH').value;
+  let p = $('preset').value;
+  S.chars      = (p === '__custom__') ? ($('customChars').value || ' .:-=+*#%@') : p;
+  S.invert     = $('invert').checked;
+  S.threshold  = +$('threshold').value;
+  S.brightness = +$('brightness').value / 100;     // -1..1
+  S.contrast   = +$('contrast').value;             // 0..3
+  S.gamma      = +$('gamma').value;                 // 0.2..3
+  S.useColor   = $('useColor').checked;
+  S.charColor  = $('charColor').value;
+  S.bgColor    = $('bgColor').value;
+  S.charOpacity= +$('charOpacity').value / 100;
+  S.bgOpacity  = +$('bgOpacity').value / 100;
+}
+
+/* ---------- Обновление подписей ---------- */
+function updateLabels(){
+  $('colsV').textContent = $('cols').value;
+  $('fsV').textContent   = $('fontSize').value;
+  $('lhV').textContent   = (+$('lineH').value).toFixed(2);
+  $('thV').textContent   = $('threshold').value;
+  $('brV').textContent   = $('brightness').value;
+  $('ctV').textContent   = (+$('contrast').value).toFixed(2);
+  $('gmV').textContent   = (+$('gamma').value).toFixed(2);
+  $('opV').textContent   = $('charOpacity').value + '%';
+  $('bgOpV').textContent = $('bgOpacity').value + '%';
+}
+
+/* ---------- Пересчёт размеров холста под видео ---------- */
+function layout(){
+  if(!video.videoWidth) return;
+  ctx.font = `${S.fontSize}px ${FONT}`;
+  cellW = ctx.measureText('M').width || S.fontSize*0.6;
+  cellH = Math.max(1, Math.round(S.fontSize * S.lineH));
+
+  const cols = S.cols;
+  // строки считаем так, чтобы итоговые пропорции совпали с видео
+  const aspect = video.videoHeight / video.videoWidth;
+  let rows = Math.max(1, Math.round(cols * aspect * (cellW / cellH)));
+
+  S._cols = cols; S._rows = rows;
+  sample.width = cols; sample.height = rows;
+
+  view.width  = Math.round(cols * cellW);
+  view.height = Math.round(rows * cellH);
+}
+
+/* ---------- Один кадр ASCII ---------- */
+function drawFrame(){
+  if(!loaded || !video.videoWidth) return;
+  readSettings();
+  layout();
+
+  const cols = S._cols, rows = S._rows;
+  const chars = S.chars, last = chars.length - 1;
+
+  // фон
+  ctx.clearRect(0,0,view.width,view.height);
+  if(S.bgOpacity > 0){
+    ctx.globalAlpha = S.bgOpacity;
+    ctx.fillStyle = S.bgColor;
+    ctx.fillRect(0,0,view.width,view.height);
+  }
+  ctx.globalAlpha = 1;
+
+  // уменьшенная копия кадра
+  sctx.imageSmoothingEnabled = true;
+  sctx.drawImage(video, 0,0, cols, rows);
+  let data;
+  try { data = sctx.getImageData(0,0,cols,rows).data; }
+  catch(e){ return; } // на всякий случай (CORS и т.п.)
+
+  ctx.font = `${S.fontSize}px ${FONT}`;
+  ctx.textBaseline = 'top';
+
+  const br = S.brightness, ct = S.contrast, gm = 1/S.gamma, th = S.threshold;
+
+  if(!S.useColor){
+    // быстрый режим: целая строка одним вызовом fillText
+    ctx.globalAlpha = S.charOpacity;
+    ctx.fillStyle = S.charColor;
+    for(let r=0; r<rows; r++){
+      let line = '';
+      for(let c=0; c<cols; c++){
+        const i = (r*cols + c) * 4;
+        let L = (0.299*data[i] + 0.587*data[i+1] + 0.114*data[i+2]); // 0..255
+        if(L < th){ line += ' '; continue; }
+        L /= 255;
+        L = L + br;
+        L = (L - 0.5) * ct + 0.5;
+        L = Math.pow(L < 0 ? 0 : (L > 1 ? 1 : L), gm);
+        if(S.invert) L = 1 - L;
+        let idx = Math.round(L * last);
+        idx = idx < 0 ? 0 : (idx > last ? last : idx);
+        line += chars[idx];
+      }
+      ctx.fillText(line, 0, r*cellH);
+    }
+    ctx.globalAlpha = 1;
+  } else {
+    // цветной режим: каждый символ своим цветом
+    ctx.globalAlpha = S.charOpacity;
+    for(let r=0; r<rows; r++){
+      const y = r*cellH;
+      for(let c=0; c<cols; c++){
+        const i = (r*cols + c) * 4;
+        const R=data[i], G=data[i+1], B=data[i+2];
+        let L = (0.299*R + 0.587*G + 0.114*B);
+        if(L < th) continue;
+        L /= 255;
+        L = L + br;
+        L = (L - 0.5) * ct + 0.5;
+        L = Math.pow(L < 0 ? 0 : (L > 1 ? 1 : L), gm);
+        if(S.invert) L = 1 - L;
+        let idx = Math.round(L * last);
+        idx = idx < 0 ? 0 : (idx > last ? last : idx);
+        const ch = chars[idx];
+        if(ch === ' ') continue;
+        ctx.fillStyle = `rgb(${R},${G},${B})`;
+        ctx.fillText(ch, c*cellW, y);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+/* ---------- Цикл предпросмотра ---------- */
+let rafId = null;
+const hasRVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
+function loop(){
+  drawFrame();
+  if(!video.paused && !video.ended){
+    rafId = hasRVFC ? video.requestVideoFrameCallback(loop) : requestAnimationFrame(loop);
+  }
+}
+function startLoop(){
+  if(hasRVFC) video.requestVideoFrameCallback(loop);
+  else { cancelAnimationFrame(rafId); loop(); }
+}
+
+/* ---------- Загрузка видео ---------- */
+function loadFile(file){
+  if(!file) return;
+  const url = URL.createObjectURL(file);
+  video.src = url;
+  video.load();
+  $('vinfo').textContent = file.name + ' · загрузка…';
+}
+video.addEventListener('loadedmetadata', ()=>{
+  loaded = true;
+  readSettings(); layout(); drawFrame();
+  $('drop').classList.add('hide');
+  $('play').disabled = false;
+  $('seek').disabled = false;
+  $('render').disabled = false;
+  $('seek').max = 1000;
+  const d = video.duration;
+  $('vinfo').textContent =
+    `${video.videoWidth}×${video.videoHeight} · ${fmtTime(d)} · ${video.videoWidth/video.videoHeight>0?(video.videoWidth/video.videoHeight).toFixed(2):''}:1`;
+  updateTime();
+});
+video.addEventListener('seeked', ()=>{ if(video.paused) drawFrame(); updateTime(); });
+video.addEventListener('play',  ()=>{ $('play').firstElementChild.textContent='❚❚'; startLoop(); });
+video.addEventListener('pause', ()=>{ $('play').firstElementChild.textContent='▶'; });
+video.addEventListener('ended', ()=>{
+  if(exporting) return;
+  if($('loop').checked){ video.currentTime=0; video.play(); }
+  else $('play').firstElementChild.textContent='▶';
+});
+video.addEventListener('timeupdate', updateTime);
+
+/* ---------- Транспорт ---------- */
+$('play').onclick = ()=>{ if(video.paused) video.play(); else video.pause(); };
+$('seek').oninput = e=>{
+  if(!loaded) return;
+  video.currentTime = (e.target.value/1000) * video.duration;
+};
+function updateTime(){
+  if(!loaded) return;
+  const d = video.duration || 0, t = video.currentTime || 0;
+  if(!exporting) $('seek').value = d ? (t/d*1000) : 0;
+  $('time').textContent = `${fmtTime(t)} / ${fmtTime(d)}`;
+}
+function fmtTime(s){
+  if(!isFinite(s)) return '0:00';
+  s = Math.max(0,s|0);
+  const m = (s/60)|0, ss = (s%60).toString().padStart(2,'0');
+  return `${m}:${ss}`;
+}
+
+/* ---------- Файл-инпут и drag&drop ---------- */
+$('pick').onclick = ()=> $('file').click();
+$('file').onchange = e=> loadFile(e.target.files[0]);
+const wrap = $('wrap'), drop = $('drop');
+['dragenter','dragover'].forEach(ev=> wrap.addEventListener(ev, e=>{ e.preventDefault(); drop.classList.add('over'); drop.classList.remove('hide'); }));
+['dragleave','drop'].forEach(ev=> wrap.addEventListener(ev, e=>{ e.preventDefault(); drop.classList.remove('over'); if(loaded) drop.classList.add('hide'); }));
+wrap.addEventListener('drop', e=>{
+  const f = e.dataTransfer.files && e.dataTransfer.files[0];
+  if(f && f.type.startsWith('video')) loadFile(f);
+});
+
+/* ---------- Реакция на изменение настроек ---------- */
+$('panel').addEventListener('input', ()=>{
+  updateLabels();
+  if(loaded && video.paused) drawFrame();
+});
+$('preset').addEventListener('change', ()=>{
+  $('customRow').style.display = ($('preset').value === '__custom__') ? '' : 'none';
+  if(loaded && video.paused) drawFrame();
+});
+
+/* ---------- Экспорт ---------- */
+function pickMime(){
+  const cands = [
+    'video/mp4;codecs=avc1.640028',
+    'video/mp4;codecs=avc1.42E01E',
+    'video/mp4',
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm'
+  ];
+  for(const c of cands) if(window.MediaRecorder && MediaRecorder.isTypeSupported(c)) return c;
+  return '';
+}
+// показать, какой формат получится
+(function showFmt(){
+  const m = pickMime();
+  $('fmtInfo').textContent = m ? (m.includes('mp4') ? 'MP4 (H.264)' : 'WEBM') : 'не поддерживается браузером';
+})();
+
+$('render').onclick = startExport;
+$('stopRender').onclick = ()=>{ if(recorder && recorder.state!=='inactive') recorder.stop(); };
+
+function startExport(){
+  if(!loaded || exporting) return;
+  const mime = pickMime();
+  if(!mime){ $('status').textContent = 'Браузер не поддерживает запись видео. Попробуйте Chrome/Edge.'; return; }
+
+  readSettings(); layout(); drawFrame();
+
+  const fps = +$('fps').value;
+  const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+
+  // собираем поток: картинка с холста + (опц.) звук оригинала
+  const canvasStream = view.captureStream(fps);
+  const tracks = [...canvasStream.getVideoTracks()];
+  let restoreMute = video.muted;
+  if($('keepAudio').checked){
+    try{
+      const vstream = video.captureStream ? video.captureStream() : (video.mozCaptureStream && video.mozCaptureStream());
+      const a = vstream ? vstream.getAudioTracks() : [];
+      if(a.length){ tracks.push(...a); video.muted = false; }
+    }catch(e){ /* без звука */ }
+  } else {
+    video.muted = true;
+  }
+  const stream = new MediaStream(tracks);
+
+  chunks = [];
+  try{
+    recorder = new MediaRecorder(stream, { mimeType:mime, videoBitsPerSecond:+$('bitrate').value });
+  }catch(e){
+    recorder = new MediaRecorder(stream, { mimeType:mime });
+  }
+  recorder.ondataavailable = e=>{ if(e.data && e.data.size) chunks.push(e.data); };
+  recorder.onstop = ()=> finishExport(mime, ext, restoreMute);
+
+  // UI
+  exporting = true;
+  $('render').style.display='none';
+  $('stopRender').style.display='';
+  $('bar').classList.add('show');
+  $('dl').classList.remove('show');
+  $('status').textContent = 'Рендеринг… не переключайте вкладку для лучшего результата.';
+  document.querySelectorAll('#panel input,#panel select,#panel button:not(#stopRender)').forEach(el=>el.disabled=true);
+
+  // прогон с начала
+  video.pause();
+  video.currentTime = 0;
+  const onReady = ()=>{
+    video.removeEventListener('seeked', onReady);
+    recorder.start(100);
+    video.play();
+    startLoop();
+    exportTimer = setInterval(()=>{
+      const p = video.duration ? video.currentTime/video.duration : 0;
+      $('bar').firstElementChild.style.width = Math.min(100,p*100).toFixed(1)+'%';
+      $('seek').value = p*1000;
+      $('time').textContent = `${fmtTime(video.currentTime)} / ${fmtTime(video.duration)}`;
+    },100);
+    const onEnd = ()=>{
+      video.removeEventListener('ended', onEnd);
+      if(recorder && recorder.state!=='inactive') recorder.stop();
+    };
+    video.addEventListener('ended', onEnd);
+  };
+  video.addEventListener('seeked', onReady);
+}
+
+function finishExport(mime, ext, restoreMute){
+  clearInterval(exportTimer);
+  video.pause();
+  video.muted = restoreMute;
+  const blob = new Blob(chunks, { type:mime.split(';')[0] });
+  const url = URL.createObjectURL(blob);
+  const a = $('dl');
+  a.href = url;
+  a.download = 'ascii_video.' + ext;
+  a.textContent = `↓ Скачать ascii_video.${ext} (${(blob.size/1048576).toFixed(1)} МБ)`;
+  a.classList.add('show');
+
+  $('bar').firstElementChild.style.width='100%';
+  $('status').textContent = 'Готово! Файл собран.';
+  exporting = false;
+  $('render').style.display='';
+  $('stopRender').style.display='none';
+  document.querySelectorAll('#panel input,#panel select,#panel button').forEach(el=>el.disabled=false);
+
+  // авто-скачивание
+  a.click();
+}
+
+/* ---------- Старт ---------- */
+updateLabels();
+readSettings();
+</script>
+</body>
+</html>
